@@ -33,6 +33,9 @@ function fmtSourceTime(iso: string): string {
 export default function Header({ lastUpdated, refreshing, onRefresh, theme, onThemeToggle, dataSources }: Props) {
   const [showInfo, setShowInfo] = useState(false);
   const infoRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
+  // Popup position calculated from the pill's screen rect so it never clips off the left edge.
+  const [popupPos, setPopupPos] = useState<{ top: number; right: number } | null>(null);
 
   // Close on outside click
   useEffect(() => {
@@ -53,6 +56,21 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
   ]);
   const noDataIds = ALL_IDS.filter(id => !coveredIds.has(id));
 
+  function handlePillClick() {
+    if (!hasData) return;
+    if (!showInfo) {
+      // Measure the pill's position so the popup can be fixed to the viewport.
+      const rect = pillRef.current?.getBoundingClientRect();
+      if (rect) {
+        setPopupPos({
+          top: rect.bottom + 6,
+          right: window.innerWidth - rect.right,
+        });
+      }
+    }
+    setShowInfo(v => !v);
+  }
+
   return (
     <header className="topbar">
       <div className="brand">
@@ -70,9 +88,10 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
         {/* Tappable status pill with source detail popup */}
         <div style={{ position: "relative" }} ref={infoRef}>
           <div
+            ref={pillRef}
             className="status-pill"
             title={hasData ? "Tap for data source details" : "Connected to hydrotel telemetry feed"}
-            onClick={() => hasData && setShowInfo(v => !v)}
+            onClick={handlePillClick}
             style={{ cursor: hasData ? "pointer" : "default", userSelect: "none" }}
           >
             <span className={`status-dot${refreshing ? " loading" : ""}`} />
@@ -81,12 +100,13 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
             </span>
           </div>
 
-          {showInfo && (
+          {showInfo && popupPos && (
             <div style={{
-              position: "absolute",
-              top: "calc(100% + 6px)",
-              right: 0,
+              position: "fixed",
+              top: popupPos.top,
+              right: popupPos.right,
               minWidth: 200,
+              maxWidth: "calc(100vw - 16px)",
               background: "var(--surface-card, #fff)",
               border: "1px solid var(--border)",
               borderRadius: 6,
