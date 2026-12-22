@@ -23,6 +23,7 @@ jobs:
 
       - name: Fetch rainfall data from KiWIS
         run: node scripts/fetch-rainfall.mjs
+        continue-on-error: true  # KiWIS outages are expected — don't fail the job or send email alerts
 
       - name: Commit cached data if changed
         run: |
