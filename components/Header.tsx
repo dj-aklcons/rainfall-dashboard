@@ -21,6 +21,9 @@ const NAMES: Record<string, string> = {
 };
 const ALL_IDS = ["central", "waitakere", "takapuna", "manukau"];
 
+const BUILD_SHA = (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7) || "local";
+const BUILD_REF = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF ?? "dev";
+
 function fmtSourceTime(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
@@ -34,10 +37,13 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
   const [showInfo, setShowInfo] = useState(false);
   const infoRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
-  // Popup position calculated from the pill's screen rect so it never clips off the left edge.
-  const [popupPos, setPopupPos] = useState<{ top: number; right: number } | null>(null);
+  const [popupPos, setPopupPos] = useState<{ top: number; left: number } | null>(null);
 
-  // Close on outside click
+  const [showBuild, setShowBuild] = useState(false);
+  const versionRef = useRef<HTMLSpanElement>(null);
+  const [buildPos, setBuildPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Close status popup on outside click
   useEffect(() => {
     if (!showInfo) return;
     function handler(e: MouseEvent) {
@@ -49,6 +55,18 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
     return () => document.removeEventListener("mousedown", handler);
   }, [showInfo]);
 
+  // Close build popup on outside click
+  useEffect(() => {
+    if (!showBuild) return;
+    function handler(e: MouseEvent) {
+      if (versionRef.current && !versionRef.current.contains(e.target as Node)) {
+        setShowBuild(false);
+      }
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showBuild]);
+
   const hasData = !!(dataSources?.cache || dataSources?.live);
   const coveredIds = new Set([
     ...(dataSources?.cache?.stationIds ?? []),
@@ -59,16 +77,25 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
   function handlePillClick() {
     if (!hasData) return;
     if (!showInfo) {
-      // Measure the pill's position so the popup can be fixed to the viewport.
       const rect = pillRef.current?.getBoundingClientRect();
       if (rect) {
-        setPopupPos({
-          top: rect.bottom + 6,
-          right: window.innerWidth - rect.right,
-        });
+        // Right-align popup with pill's right edge, clamped so left edge stays on screen.
+        const POPUP_W = 220;
+        const idealLeft = rect.right - POPUP_W;
+        setPopupPos({ top: rect.bottom + 6, left: Math.max(8, idealLeft) });
       }
     }
     setShowInfo(v => !v);
+  }
+
+  function handleVersionClick() {
+    if (!showBuild) {
+      const rect = versionRef.current?.getBoundingClientRect();
+      if (rect) {
+        setBuildPos({ top: rect.bottom + 4, left: rect.left });
+      }
+    }
+    setShowBuild(v => !v);
   }
 
   return (
@@ -81,7 +108,53 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
           <strong>Auckland Rainfall</strong>
           <span>LIBRARIES · CONSERVATION MONITORING</span>
         </div>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-muted)", opacity: 0.5, marginLeft: 8, alignSelf: "flex-end", paddingBottom: 2 }}>v18</span>
+        <span
+          ref={versionRef}
+          onClick={handleVersionClick}
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 10,
+            color: "var(--text-muted)",
+            opacity: showBuild ? 1 : 0.5,
+            marginLeft: 8,
+            alignSelf: "flex-end",
+            paddingBottom: 2,
+            cursor: "pointer",
+            userSelect: "none",
+          }}
+        >
+          v19
+        </span>
+
+        {showBuild && buildPos && (
+          <div style={{
+            position: "fixed",
+            top: buildPos.top,
+            left: buildPos.left,
+            background: "var(--surface-card, #fff)",
+            border: "1px solid var(--border)",
+            borderRadius: 6,
+            padding: "8px 12px",
+            fontSize: 11,
+            fontFamily: "var(--font-mono)",
+            lineHeight: 1.7,
+            zIndex: 200,
+            boxShadow: "0 4px 20px rgba(0,0,0,0.18)",
+            whiteSpace: "nowrap",
+          }}>
+            <div style={{ color: "var(--text-muted)", letterSpacing: "0.06em", fontSize: 9, marginBottom: 2 }}>
+              BUILD
+            </div>
+            <div style={{ color: "var(--text-soft)", letterSpacing: "0.08em" }}>
+              {BUILD_SHA}
+            </div>
+            {BUILD_REF !== "dev" && (
+              <div style={{ color: "var(--text-muted)", fontSize: 9, letterSpacing: "0.04em" }}>
+                {BUILD_REF}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="topbar-right">
@@ -104,9 +177,8 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
             <div style={{
               position: "fixed",
               top: popupPos.top,
-              right: popupPos.right,
-              minWidth: 200,
-              maxWidth: "calc(100vw - 16px)",
+              left: popupPos.left,
+              width: 220,
               background: "var(--surface-card, #fff)",
               border: "1px solid var(--border)",
               borderRadius: 6,
