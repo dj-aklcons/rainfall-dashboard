@@ -2,9 +2,10 @@ name: Fetch Rainfall Data
 
 on:
   schedule:
-    # Every 30 minutes. GitHub Actions uses Azure infrastructure which
+    # Every 10 minutes. GitHub Actions uses Azure infrastructure which
     # may reach aklc.hydrotel.co.nz:8080 when Vercel (AWS) cannot.
-    - cron: "0,30 * * * *"
+    # 10-min cadence means faster recovery when KiWIS comes back after downtime.
+    - cron: "*/10 * * * *"
   workflow_dispatch: # Allow manual trigger from the GitHub Actions tab
 
 jobs:
