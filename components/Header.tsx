@@ -35,7 +35,7 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
   const infoRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   // Popup position calculated from the pill's screen rect so it never clips off the left edge.
-  const [popupPos, setPopupPos] = useState<{ top: number; right: number } | null>(null);
+  const [popupPos, setPopupPos] = useState<{ top: number; left: number } | null>(null);
 
   // Close on outside click
   useEffect(() => {
@@ -59,12 +59,15 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
   function handlePillClick() {
     if (!hasData) return;
     if (!showInfo) {
-      // Measure the pill's position so the popup can be fixed to the viewport.
+      // Align popup's right edge with the pill's right edge, but clamp so the
+      // left edge never goes off screen. Width is fixed at 220px for this calc.
       const rect = pillRef.current?.getBoundingClientRect();
       if (rect) {
+        const POPUP_W = 220;
+        const idealLeft = rect.right - POPUP_W;
         setPopupPos({
           top: rect.bottom + 6,
-          right: window.innerWidth - rect.right,
+          left: Math.max(8, idealLeft),
         });
       }
     }
@@ -104,9 +107,8 @@ export default function Header({ lastUpdated, refreshing, onRefresh, theme, onTh
             <div style={{
               position: "fixed",
               top: popupPos.top,
-              right: popupPos.right,
-              minWidth: 200,
-              maxWidth: "calc(100vw - 16px)",
+              left: popupPos.left,
+              width: 220,
               background: "var(--surface-card, #fff)",
               border: "1px solid var(--border)",
               borderRadius: 6,
