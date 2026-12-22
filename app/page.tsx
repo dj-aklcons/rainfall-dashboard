@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Header from "@/components/Header";
 import ControlsBar from "@/components/ControlsBar";
 import DashboardView from "@/components/DashboardView";
@@ -79,6 +79,13 @@ export default function App() {
   const [accent, setAccent] = useState("#124E4A");
   const [density, setDensity] = useState<Density>("comfy");
 
+  // Refs so interval/timeout callbacks can read latest loading state without
+  // becoming deps (which would reset the timers on every loading state change).
+  const refreshingRef = useRef(false);
+  const liveLoadingRef = useRef(false);
+  useEffect(() => { refreshingRef.current = refreshing; }, [refreshing]);
+  useEffect(() => { liveLoadingRef.current = liveLoading; }, [liveLoading]);
+
   // Load persisted preferences on mount
   useEffect(() => {
     setTheme(getLS<Theme>("theme", "light"));
@@ -104,6 +111,45 @@ export default function App() {
     const preset = ACCENT_PRESETS.find((p) => p.light === accent) ?? ACCENT_PRESETS[0];
     return theme === "dark" ? preset.dark : preset.light;
   }, [accent, theme]);
+
+  // Track whether the last live fetch got real data — drives the retry timer.
+  const [liveUnavailable, setLiveUnavailable] = useState(false);
+
+  /**
+   * Live-only fetch — called by fetchRainfallData and also by the retry/auto-refresh logic.
+   * Returns true if at least one station returned fresh KiWIS data.
+   */
+  const fetchLiveOnly = useCallback(async (): Promise<boolean> => {
+    setLiveLoading(true);
+    setLiveUnavailable(false);
+    let gotLive = false;
+    try {
+      const res = await fetch("/api/rainfall/live");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as { stations: Station[]; source: string; errors?: string[] };
+      if (json.source !== "unavailable" && Array.isArray(json.stations)) {
+        setStations((prev) => mergeWithLive(prev, json.stations));
+        setLastUpdated(new Date());
+        const liveIds = json.stations
+          .filter(s => !s.dataUnavailable && s.series.length > 0)
+          .map(s => s.id);
+        if (liveIds.length > 0) {
+          setDataSources(prev => ({
+            ...prev,
+            live: { fetchedAt: new Date().toISOString(), stationIds: liveIds },
+          }));
+          gotLive = true;
+        }
+      }
+      if (json.errors?.length) setApiErrors(json.errors);
+    } catch {
+      // Live fetch failed — cache data is still displayed.
+    } finally {
+      setLiveLoading(false);
+    }
+    if (!gotLive) setLiveUnavailable(true);
+    return gotLive;
+  }, []);
 
   const fetchRainfallData = useCallback(async () => {
     setRefreshing(true);
@@ -137,34 +183,30 @@ export default function App() {
     }
 
     // ── Phase 2: Live KiWIS top-up (slow ~25 s) — runs in background ───────────
-    setLiveLoading(true);
-    try {
-      const res = await fetch("/api/rainfall/live");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { stations: Station[]; source: string; errors?: string[] };
-      if (json.source !== "unavailable" && Array.isArray(json.stations)) {
-        setStations((prev) => mergeWithLive(prev, json.stations));
-        setLastUpdated(new Date());
-        const liveIds = json.stations
-          .filter(s => !s.dataUnavailable && s.series.length > 0)
-          .map(s => s.id);
-        if (liveIds.length > 0) {
-          setDataSources(prev => ({
-            ...prev,
-            live: { fetchedAt: new Date().toISOString(), stationIds: liveIds },
-          }));
-        }
-      }
-      if (json.errors?.length) setApiErrors(json.errors);
-    } catch {
-      // Live fetch failed — cache data is still displayed.
-    } finally {
-      setLiveLoading(false);
-    }
-  }, []);
+    await fetchLiveOnly();
+  }, [fetchLiveOnly]);
 
   // Fetch on mount
   useEffect(() => { fetchRainfallData(); }, [fetchRainfallData]);
+
+  // Retry live fetch once after 5 minutes if KiWIS was unavailable on first attempt.
+  // Vercel edge-caches live responses for 5 min, so retrying sooner just gets the same response.
+  useEffect(() => {
+    if (!liveUnavailable) return;
+    const id = setTimeout(() => {
+      if (!refreshingRef.current && !liveLoadingRef.current) fetchLiveOnly();
+    }, 5 * 60 * 1000);
+    return () => clearTimeout(id);
+  }, [liveUnavailable, fetchLiveOnly]);
+
+  // Auto-refresh full data every 15 minutes while the page is open.
+  // Keeps the page current when left on screen and picks up fresh cron cache commits.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!refreshingRef.current && !liveLoadingRef.current) fetchRainfallData();
+    }, 15 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [fetchRainfallData]);
 
   function toggleFilter(id: string) {
     setFilter((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
