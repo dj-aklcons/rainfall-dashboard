@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fetches live rainfall data from KiWIS and writes to data/cached-rainfall.json.
- * Runs via GitHub Actions cron every 30 minutes.
+ * Runs via GitHub Actions cron every 10 minutes.
  * GitHub Actions runners use Azure infrastructure which may reach KiWIS
  * even when Vercel (AWS) cannot.
  */
@@ -106,8 +106,12 @@ async function main() {
   }
 
   if (!anyLive) {
-    console.error("No stations returned fresh data — not updating cache.");
-    process.exit(1);
+    // KiWIS is unreachable — previous data was preserved in memory but we
+    // deliberately skip writing the cache so fetchedAt stays at the last
+    // successful run time (accurate staleness signal for the app).
+    // Exit 0: the cache is intact, nothing is broken on our end.
+    console.warn("No stations returned fresh data — cache unchanged, previous data preserved.");
+    process.exit(0);
   }
 
   mkdirSync(join(ROOT, "data"), { recursive: true });
